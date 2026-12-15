@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WorkFlowAI — Multi-Tenant Workspace</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+
+    <!-- Navbar -->
+    <nav class="bg-slate-900 border-b border-slate-800 px-6 py-4 flex justify-between items-center">
+        <div class="flex items-center gap-2">
+            <span class="bg-indigo-600 text-white font-bold px-2.5 py-1 rounded-lg">W</span>
+            <h1 class="text-xl font-bold tracking-tight">WorkFlow<span class="text-indigo-400">AI</span></h1>
+        </div>
+        <div id="auth-status" class="flex items-center gap-4">
+            <span id="user-badge" class="text-sm text-slate-400">Not Logged In</span>
+            <button id="logout-btn" onclick="logout()" class="hidden bg-rose-600 hover:bg-rose-500 text-xs px-3 py-1.5 rounded-md font-medium">Logout</button>
+        </div>
+    </nav>
+
+    <!-- Login Section -->
+    <div id="login-section" class="max-w-md mx-auto mt-16 bg-slate-900 p-8 rounded-2xl border border-slate-800 shadow-xl">
+        <h2 class="text-2xl font-bold mb-2">Welcome Back</h2>
+        <p class="text-slate-400 text-sm mb-6">Login with your Django account to access your workspace.</p>
+        <div class="space-y-4">
+            <div>
+                <label class="block text-xs uppercase text-slate-400 mb-1">Email</label>
+                <input id="email" type="email" placeholder="anshul@gmail.com" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-500">
+            </div>
+            <div>
+                <label class="block text-xs uppercase text-slate-400 mb-1">Password</label>
+                <input id="password" type="password" placeholder="••••••••" class="w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-500">
+            </div>
+            <button onclick="login()" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 rounded-lg transition">Sign In (Get JWT)</button>
+            <p id="login-error" class="text-rose-400 text-xs hidden"></p>
+        </div>
+    </div>
+
+    <!-- Main Dashboard (Hidden until logged in) -->
+    <div id="dashboard-section" class="hidden max-w-6xl mx-auto p-6 grid grid-cols-1 lg:grid-cols-3 gap-6">
+        
+        <!-- Left 2 Columns: Tasks & Create Form -->
+        <div class="lg:col-span-2 space-y-6">
+            <!-- Create Task Card -->
+            <div class="bg-slate-900 p-5 rounded-xl border border-slate-800">
+                <h3 class="font-semibold text-indigo-400 mb-3">+ Create New Task</h3>
+                <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
+                    <select id="project-select" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm"></select>
+                    <input id="task-title" type="text" placeholder="Task title (e.g. Fix API bug)" class="md:col-span-2 bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                    <select id="task-priority" class="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm">
+                        <option value="MEDIUM">Medium</option>
+                        <option value="HIGH">High</option>
+                        <option value="LOW">Low</option>
+                    </select>
+                </div>
+                <button onclick="createTask()" class="mt-3 bg-indigo-600 hover:bg-indigo-500 text-sm font-medium px-4 py-2 rounded-lg">Add Task</button>
+            </div>
+
+            <!-- Task List Card -->
+            <div class="bg-slate-900 p-5 rounded-xl border border-slate-800">
+                <div class="flex justify-between items-center mb-4">
+                    <h3 class="font-semibold text-lg">Workspace Tasks</h3>
+                    <select id="status-filter" onchange="loadTasks()" class="bg-slate-800 border border-slate-700 rounded-lg px-2.5 py-1 text-xs">
+                        <option value="">All Status</option>
+                        <option value="TODO">To Do</option>
+                        <option value="IN_PROGRESS">In Progress</option>
+                        <option value="DONE">Done</option>
+                    </select>
+                </div>
+                <div id="tasks-list" class="space-y-3"></div>
+            </div>
+        </div>
+
+        <!-- Right Column: Gemini AI Assistant -->
+        <div class="bg-slate-900 p-5 rounded-xl border border-indigo-500/30 flex flex-col justify-between h-fit">
+            <div>
+                <div class="flex items-center gap-2 mb-2">
+                    <span class="text-lg">✨</span>
+                    <h3 class="font-semibold text-indigo-300">WorkFlowAI Assistant</h3>
+                </div>
+                <p class="text-xs text-slate-400 mb-4">Ask anything about your workspace tasks & priorities (Powered by Gemini RAG).</p>
+                
+                <textarea id="ai-question" rows="3" placeholder="e.g. Mere high priority tasks kaunse pending hain aur pehle kya karun?" class="w-full bg-slate-800 border border-slate-700 rounded-lg p-3 text-sm focus:outline-none focus:border-indigo-500"></textarea>
+                <button id="ask-ai-btn" onclick="askAI()" class="mt-3 w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:opacity-90 text-sm font-semibold py-2 rounded-lg">Ask AI</button>
+            </div>
+
+            <div id="ai-response-box" class="hidden mt-4 p-3.5 bg-slate-800/80 border border-slate-700 rounded-lg text-sm text-slate-200 whitespace-pre-line"></div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = "/api";
+
+        function getHeaders() {
+            return {
+                "Content-Type": "application/json",
+                "Authorization": `Bearer ${localStorage.getItem("access_token")}`
+            };
+        }
+
+        async function login() {
+            const email = document.getElementById("email").value;
+            const password = document.getElementById("password").value;
+            const errEl = document.getElementById("login-error");
+            errEl.classList.add("hidden");
+
+            const res = await fetch(`${API_BASE}/token/`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email, password })
+            });
+            const data = await res.json();
+
+            if (res.ok) {
+                localStorage.setItem("access_token", data.access);
+                localStorage.setItem("user_email", email);
+                initDashboard();
+            } else {
+                errEl.textContent = data.detail || "Invalid credentials";
+                errEl.classList.remove("hidden");
+            }
+        }
+
+        function logout() {
+            localStorage.removeItem("access_token");
+            localStorage.removeItem("user_email");
+            location.reload();
+        }
+
+        async function initDashboard() {
+            const token = localStorage.getItem("access_token");
+            if (!token) return;
+
+            document.getElementById("login-section").classList.add("hidden");
+            document.getElementById("dashboard-section").classList.remove("hidden");
+            document.getElementById("logout-btn").classList.remove("hidden");
+            document.getElementById("user-badge").textContent = localStorage.getItem("user_email");
+
+            await loadProjects();
+            await loadTasks();
+        }
+
+        async function loadProjects() {
+            const res = await fetch(`${API_BASE}/projects/`, { headers: getHeaders() });
+            if (res.status === 401) return logout();
+            const data = await res.json();
+            const projects = data.results || data;
+            const select = document.getElementById("project-select");
+            select.innerHTML = projects.map(p => `<option value="${p.id}">${p.title}</option>`).join("");
+        }
+
+        async function loadTasks() {
+            const status = document.getElementById("status-filter").value;
+            const url = status ? `${API_BASE}/tasks/?status=${status}` : `${API_BASE}/tasks/`;
+            const res = await fetch(url, { headers: getHeaders() });
+            const data = await res.json();
+            const tasks = data.results || data;
+            const container = document.getElementById("tasks-list");
+
+            if (!tasks.length) {
+                container.innerHTML = `<p class="text-slate-500 text-sm">No tasks found. Create one above!</p>`;
+                return;
+            }
+
+            container.innerHTML = tasks.map(t => `
+                <div class="flex justify-between items-center bg-slate-800/60 p-3.5 rounded-lg border border-slate-700/70">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <span class="font-medium ${t.status === 'DONE' ? 'line-through text-slate-500' : ''}">${t.title}</span>
+                            <span class="text-[10px] px-2 py-0.5 rounded bg-slate-700 text-slate-300">${t.priority}</span>
+                        </div>
+                        <p class="text-xs text-slate-400 mt-0.5">Project: ${t.project_title || t.project} • Status: ${t.status}</p>
+                    </div>
+                    ${t.status !== 'DONE' ? `<button onclick="markDone(${t.id})" class="bg-emerald-600/20 text-emerald-400 hover:bg-emerald-600/30 border border-emerald-500/30 text-xs px-3 py-1.5 rounded-md">✓ Done</button>` : `<span class="text-emerald-400 text-xs font-semibold">Completed</span>`}
+                </div>
+            `).join("");
+        }
+
+        async function createTask() {
+            const project = document.getElementById("project-select").value;
+            const title = document.getElementById("task-title").value;
+            const priority = document.getElementById("task-priority").value;
+            if (!title.trim()) return alert("Task title likhein!");
+
+            const res = await fetch(`${API_BASE}/tasks/`, {
+                method: "POST",
+                headers: getHeaders(),
+                body: JSON.stringify({ project, title, priority })
+            });
+            if (res.ok) {
+                document.getElementById("task-title").value = "";
+                loadTasks();
+            }
+        }
+
+        async function markDone(taskId) {
+            const res = await fetch(`${API_BASE}/tasks/${taskId}/mark-done/`, {
+                method: "POST",
+                headers: getHeaders()
+            });
+            if (res.ok) loadTasks();
+        }
+
+        async function askAI() {
+            const question = document.getElementById("ai-question").value;
+            if (!question.trim()) return;
+            const btn = document.getElementById("ask-ai-btn");
+            const box = document.getElementById("ai-response-box");
+
+            btn.textContent = "Thinking...";
+            btn.disabled = true;
+            box.classList.remove("hidden");
+            box.textContent = "Analyzing your workspace tasks with Gemini...";
+
+            const res = await fetch(`${API_BASE}/ai/ask/`, {
+                method: "POST",
+                headers: getHeaders(),
+                body: JSON.stringify({ question })
+            });
+            const data = await res.json();
+            box.textContent = data.answer || data.error || "Something went wrong.";
+            btn.textContent = "Ask AI";
+            btn.disabled = false;
+        }
+
+        // Auto-load if already logged in
+        initDashboard();
+    </script>
+</body>
+</html>
